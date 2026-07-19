@@ -166,8 +166,12 @@ validate_usb_access() {
     if [ "$(id -u)" = "0" ]; then
         # Validate the exact user/group set the daemon will run with. This
         # catches host udev rules that forgot root:x10 ownership or 0660 mode.
-        # shellcheck disable=SC2086
-        if ! su-exec "$runtime_user" sh -c 'for node in "$@"; do [ -r "$node" ] && [ -w "$node" ] || exit 1; done' sh $x10_nodes; then
+        if ! printf '%s' "$x10_nodes" | su-exec "$runtime_user" sh -c '
+            while IFS= read -r node; do
+                [ -n "$node" ] || continue
+                [ -r "$node" ] && [ -w "$node" ] || exit 1
+            done
+        '; then
             echo "[USB] non-root access failed; set host USB nodes to root:x10 mode 0660 and set USB_GID to the host x10 group id" >&2
             exit 66
         fi
