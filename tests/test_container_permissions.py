@@ -43,12 +43,31 @@ class ContainerPermissionsTests(unittest.TestCase):
         compose = (ROOT / "docker-compose.yml").read_text()
 
         self.assertIn("/dev/bus/usb:/dev/bus/usb", compose)
-        self.assertIn('"c 189:* rwm"', compose)
+        self.assertIn('"c 189:* rw"', compose)
         self.assertIn("USB_GID:", compose)
         self.assertIn("${USB_GID:-auto}", compose)
         self.assertNotIn("privileged: true", compose)
         self.assertNotIn("SYS_ADMIN", compose)
         self.assertNotIn("SYS_RAWIO", compose)
+
+    def test_every_compose_file_uses_rw_cgroup_rule_and_forwards_log_level(self) -> None:
+        for name in ("docker-compose.yml", "docker-compose-debug.yml"):
+            compose = (ROOT / name).read_text()
+            self.assertIn('"c 189:* rw"', compose, name)
+            self.assertNotIn("rwm", compose, name)
+            self.assertIn("MOCHAD_LOG_LEVEL: ${MOCHAD_LOG_LEVEL:-info}", compose, name)
+        self.assertIn("MOCHAD_LOG_LEVEL=", (ROOT / ".env.example").read_text())
+
+    def test_entrypoint_edge_cases_are_not_swallowed(self) -> None:
+        entrypoint = (ROOT / "mochad-entrypoint.sh").read_text()
+
+        self.assertNotIn("|| true\n    fi\n\n    usb_group", entrypoint)
+        self.assertNotIn('addgroup "$runtime_user"', entrypoint)
+        self.assertIn("add_to_group", entrypoint)
+        self.assertIn('! -user "$PUID" -o ! -group "$PGID"', entrypoint)
+        self.assertNotIn('= "true"', entrypoint)
+        self.assertIn('mochad_bool_enabled "${MOCHAD_SHOW_VERSION:-false}"', entrypoint)
+        self.assertIn('mochad_bool_enabled "${MOCHAD_SHOW_HELP:-false}"', entrypoint)
 
     def test_dockerfile_installs_separate_license_trees(self) -> None:
         dockerfile = (ROOT / "Dockerfile").read_text()

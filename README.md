@@ -55,7 +55,7 @@ character-device rule:
 volumes:
   - /dev/bus/usb:/dev/bus/usb
 device_cgroup_rules:
-  - "c 189:* rwm"
+  - "c 189:* rw"
 ```
 
 Verify the main listener from the host:

@@ -27,7 +27,7 @@ services:
       - mochad-config:/config
 
     device_cgroup_rules:
-      - "c 189:* rwm"
+      - "c 189:* rw"
 
     ports:
       - "${MOCHAD_PORT:-1099}:${MOCHAD_PORT:-1099}" # Main tcp port
