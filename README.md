@@ -128,7 +128,7 @@ The most frequently changed values are:
 | `MOCHAD_OPENREMOTE_ENABLED` | `true` | Enable OpenRemote listener |
 | `HEALTHCHECK_MODE` | `health` | `health` asks the daemon; `port` only tests the TCP port |
 | `HEALTHCHECK_REQUIRE_USB` | `false` | Report unhealthy while the controller is not ready |
-| `HEALTHCHECK_TIMEOUT` | `3` | Seconds to wait for the daemon's reply |
+| `HEALTHCHECK_TIMEOUT` | `3` | Connection and reply deadline in whole seconds (1–4) |
 
 `MOCHAD_FOREGROUND=true` keeps the daemon attached for container supervision.
 Use `MOCHAD_BIND=::` for explicit IPv6 opt-in; Docker and kernel policy may

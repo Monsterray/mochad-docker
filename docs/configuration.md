@@ -118,22 +118,32 @@ the read-only `health` command to the main listener and reads one JSON line.
 | --- | --- |
 | Daemon answers `ok:true` | healthy, whatever `usb_state` is |
 | Daemon answers `ok:false`, does not answer in `HEALTHCHECK_TIMEOUT` seconds, or the port is closed | unhealthy |
-| Daemon answers with something that is not a health object (older Redux) | healthy if the port is open |
+| Invalid reply, incomplete JSON, or no health support | unhealthy |
 
-A missing or recovering controller is healthy by default. A restart cannot
-attach a USB device, so an unhealthy flag would only cause a restart loop. The
-script prints the state, for example `healthy: daemon answered (usb_state=disconnected ready=false)`.
+The probe skips broadcast lines. One deadline covers connection and reply.
+Set `HEALTHCHECK_TIMEOUT` to 1–4 whole seconds. Docker stops the probe at
+five seconds. The image uses Python 3 to parse JSON and enforce the deadline.
+
+At startup, the entrypoint exits with code 66 if no supported controller is
+present. This applies to both `USB_GID=auto` and numeric groups. Automatic
+detection needs a device node to determine the group. Redux cannot start
+recovery until the entrypoint has started the daemon.
+
+After startup, a missing or recovering controller can still yield a healthy
+response. Docker restart policies do not restart a running unhealthy container.
+The probe prints the observed state, such as
+`healthy: daemon answered (usb_state=disconnected ready=false)`.
 Read it with:
 
 ```sh
 docker inspect --format '{{ (index .State.Health.Log 0).Output }}' mochad
 ```
 
-`HEALTHCHECK_REQUIRE_USB=true` reports unhealthy while `ready` is not true.
-Use it only when something outside Docker acts on the health flag (for example
-an autoheal sidecar or an orchestrator that can reschedule to a host with the
-controller). `HEALTHCHECK_MODE=port` falls back to a plain TCP connect for a
-daemon that accepts connections but never answers `health`.
+`HEALTHCHECK_REQUIRE_USB=true` requires `ready:true`. For older health replies
+without `ready`, the probe requires `usb_connected:true` and checks every
+available endpoint, transfer and USB state indicator. For daemons without
+`health`, select `HEALTHCHECK_MODE=port` explicitly. This mode only checks
+the connection and rejects `HEALTHCHECK_REQUIRE_USB=true`.
 
 The `health` command needs a Redux with the `health` diagnostic; the `ready`
 and `usb_state` fields need mochad-redux with the extended health response.

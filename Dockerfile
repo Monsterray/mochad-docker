@@ -116,7 +116,7 @@ RUN apk add --no-cache \
     su-exec \
     tini \
     tzdata \
-    netcat-openbsd
+    python3
 
 COPY --from=builder \
     /tmp/install/usr/local/bin/mochad \
@@ -151,6 +151,7 @@ RUN set -eu; \
 EXPOSE 1099/tcp 1100/tcp 1101/tcp
 
 COPY mochad-entrypoint.sh /usr/local/bin/mochad-entrypoint.sh
+COPY mochad-healthcheck.py /usr/local/bin/mochad-healthcheck.py
 COPY mochad-healthcheck.sh /usr/local/bin/mochad-healthcheck.sh
 RUN chmod +x /usr/local/bin/mochad-entrypoint.sh /usr/local/bin/mochad-healthcheck.sh \
     && mkdir -p /config

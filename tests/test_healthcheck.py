@@ -28,14 +28,20 @@ NOT_OK = '{"ok":false}\n'
 def make_handler(reply, delay=0.0):
     class Handler(socketserver.StreamRequestHandler):
         def handle(self) -> None:
-            self.rfile.readline()
+            if self.rfile.readline() != b"health\n":
+                return
             if delay:
                 time.sleep(delay)
-            if reply is not None:
-                try:
+            try:
+                if reply == "broadcasts":
+                    while True:
+                        self.wfile.write(b"Rx PL HouseUnit: D1\n")
+                        time.sleep(0.05)
+                if reply is not None:
                     self.wfile.write(reply.encode())
-                except OSError:
-                    pass
+                self.rfile.read(1)  # Keep the socket open until the probe returns.
+            except OSError:
+                pass
 
     return Handler
 
@@ -50,7 +56,7 @@ class FakeMochad:
 
         self.server = Server(("127.0.0.1", 0), make_handler(reply, delay))
         self.port = self.server.server_address[1]
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -85,6 +91,19 @@ def run_probe(port, **env):
 
 
 class HealthcheckScriptTests(unittest.TestCase):
+    def test_cold_start_requires_controller_even_with_numeric_group(self):
+        # Simulate a mounted bus with an unrelated node and no matching controller.
+        entrypoint = (ROOT / "mochad-entrypoint.sh").read_text()
+        entrypoint = entrypoint.replace("/dev/bus/usb", "./tests")
+        entrypoint = entrypoint.replace("/sys/bus/usb", "./absent-test-bus")
+        entrypoint = "find() { echo unrelated-node; }\n" + entrypoint
+        for group in ("auto", "912"):
+            with self.subTest(group=group):
+                result = subprocess.run(["sh"], input=entrypoint, text=True, cwd=ROOT,
+                                        capture_output=True, env={"USB_GID": group})
+                self.assertEqual(result.returncode, 66, result.stderr)
+                self.assertIn("no CM15A/CM19A controller node found", result.stderr)
+
     def test_script_has_valid_shell_syntax(self) -> None:
         subprocess.run(["sh", "-n", str(SCRIPT)], check=True)
 
@@ -122,11 +141,62 @@ class HealthcheckScriptTests(unittest.TestCase):
             result = run_probe(server.port)
         self.assertEqual(result.returncode, 1, result.stdout)
 
-    def test_daemon_without_health_command_falls_back_to_port(self) -> None:
-        with FakeMochad("Unknown command\n") as server:
-            result = run_probe(server.port)
+    def test_broadcast_before_health_on_persistent_connection(self):
+        for reply, expected in [(READY, 0), (DISCONNECTED, 1)]:
+            with self.subTest(reply=reply), FakeMochad("Rx PL HouseUnit: D1\n" + reply) as server:
+                result = run_probe(server.port, HEALTHCHECK_REQUIRE_USB="true")
+                self.assertEqual(result.returncode, expected, result.stdout)
+
+    def test_invalid_or_incomplete_health_never_falls_back(self):
+        for reply in ("Invalid command\n", '{"ok":true,"ready":true\n',
+                      READY.rstrip(), '{"ok":true}\n', '{"ok":1,"ready":true}\n'):
+            with self.subTest(reply=reply), FakeMochad(reply) as server:
+                result = run_probe(server.port)
+                self.assertEqual(result.returncode, 1, result.stdout)
+
+    def test_strict_mode_requires_positive_readiness(self):
+        for fields in ('"usb_connected":true,"transfers_ready":false',
+                       '"usb_connected":true,"endpoints_ready":false',
+                       '"usb_connected":true,"usb_state":"recovering"',
+                       '"usb_connected":true,"ready":null', '"ready":"true"',
+                       '"usb_state":"ready"'):
+            with self.subTest(fields=fields), FakeMochad('{"ok":true,' + fields + '}\n') as server:
+                result = run_probe(server.port, HEALTHCHECK_REQUIRE_USB="true")
+                self.assertEqual(result.returncode, 1, result.stdout)
+
+    def test_rejects_conflicting_or_unbounded_settings(self):
+        with FakeMochad(READY) as server:
+            for settings in (dict(HEALTHCHECK_MODE="port", HEALTHCHECK_REQUIRE_USB="true"),
+                             dict(HEALTHCHECK_TIMEOUT="5"), dict(HEALTHCHECK_TIMEOUT="0"),
+                             dict(HEALTHCHECK_MODE="auto"), dict(HEALTHCHECK_REQUIRE_USB="typo")):
+                with self.subTest(settings=settings):
+                    self.assertEqual(run_probe(server.port, **settings).returncode, 1)
+
+    def test_delayed_reply_before_deadline(self):
+        with FakeMochad(READY, delay=1.6) as server:
+            started = time.monotonic()
+            result = run_probe(server.port, HEALTHCHECK_TIMEOUT="3")
+            elapsed = time.monotonic() - started
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("no health command", result.stdout)
+        self.assertLess(elapsed, 3.0)
+
+    def test_broadcasts_do_not_extend_deadline(self):
+        with FakeMochad("broadcasts") as server:
+            started = time.monotonic()
+            result = run_probe(server.port)
+            elapsed = time.monotonic() - started
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertGreaterEqual(elapsed, 0.9)
+        self.assertLess(elapsed, 2.5)
+
+    def test_silent_persistent_peer(self):
+        with FakeMochad(None) as server:
+            started = time.monotonic()
+            result = run_probe(server.port, HEALTHCHECK_TIMEOUT="3")
+            elapsed = time.monotonic() - started
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertGreaterEqual(elapsed, 2.9)
+        self.assertLess(elapsed, 5.0)
 
     def test_no_listener_is_unhealthy(self) -> None:
         result = run_probe(free_port())
@@ -160,6 +230,8 @@ class HealthcheckWiringTests(unittest.TestCase):
         dockerfile = (ROOT / "Dockerfile").read_text()
         self.assertIn("mochad-healthcheck.sh /usr/local/bin/mochad-healthcheck.sh", dockerfile)
         self.assertIn("CMD [\"/usr/local/bin/mochad-healthcheck.sh\"]", dockerfile)
+        self.assertIn("    python3", dockerfile)
+        self.assertIn("COPY mochad-healthcheck.py /usr/local/bin/mochad-healthcheck.py", dockerfile)
         self.assertNotIn("nc -z", dockerfile)
         for name in self.ENV_NAMES:
             self.assertIn(f"ENV {name}=", dockerfile)
