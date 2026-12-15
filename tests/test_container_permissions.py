@@ -30,7 +30,6 @@ class ContainerPermissionsTests(unittest.TestCase):
         self.assertIn('USB_GID="${USB_GID:-auto}"', entrypoint)
         self.assertIn('USB_DEBUG="${USB_DEBUG:-false}"', entrypoint)
         self.assertIn('UMASK="${UMASK:-022}"', entrypoint)
-        self.assertIn('chown -R "$PUID:$PGID" /config', entrypoint)
         self.assertIn("find /dev/bus/usb -type c", entrypoint)
         self.assertIn("0bc7:0001|0bc7:0002", entrypoint)
         self.assertIn("x10_nodes", entrypoint)
@@ -68,6 +67,57 @@ class ContainerPermissionsTests(unittest.TestCase):
         self.assertNotIn('= "true"', entrypoint)
         self.assertIn('mochad_bool_enabled "${MOCHAD_SHOW_VERSION:-false}"', entrypoint)
         self.assertIn('mochad_bool_enabled "${MOCHAD_SHOW_HELP:-false}"', entrypoint)
+
+    def run_prepare(self, **settings):
+        definitions = (ROOT / "mochad-entrypoint.sh").read_text().split("\ndetect_x10_nodes\n")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            chown = Path(tmp) / "chown"
+            chown.write_text('#!/bin/sh\necho "$@" >> calls\nexit "$CHOWN_STATUS"\n')
+            chown.chmod(0o755)
+            for name in ("correct", "wrong owner", "wrong group"):
+                (Path(tmp) / name).touch()
+            env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], USB_GID="912",
+                       MEMBERS="primary usb", ADD_STATUS="0", CHOWN_STATUS="0", TREE="correct")
+            env.update(settings)
+            result = subprocess.run(["sh"], cwd=tmp, env=env, capture_output=True, text=True,
+                                    input=definitions + r"""
+mkdir() { :; }
+id() { if [ "$1" = -u ]; then echo 0; else echo "$MEMBERS"; fi; }
+name_for_uid() { echo app; }
+name_for_gid() { if [ "$1" = 911 ]; then echo primary; else echo usb; fi; }
+addgroup() { echo "add $*" >> calls; return "$ADD_STATUS"; }
+find() {
+    [ "$TREE" != failed ] || return 1
+    # Substitute simulated ownership, retaining the real find actions.
+    while [ "$1" != ')' ]; do shift; done
+    shift
+    command find . -name "$TREE" "$@"
+}
+prepare_runtime_user
+""")
+            calls = Path(tmp) / "calls"
+            return result, sorted(calls.read_text().splitlines()) if calls.exists() else []
+
+    def test_prepare_correct_and_mixed_trees(self):
+        result, calls = self.run_prepare(TREE="none")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [])
+        result, calls = self.run_prepare(TREE="wrong *", MEMBERS="primary")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["-h 911:911 ./wrong group", "-h 911:911 ./wrong owner",
+                                 "add app usb"])
+
+    def test_prepare_reports_failures(self):
+        for settings, message in [
+            (dict(TREE="failed"), "could not scan"),
+            (dict(TREE="wrong *", CHOWN_STATUS="1"), "could not correct"),
+            (dict(MEMBERS="primary", ADD_STATUS="1"), "could not add"),
+        ]:
+            with self.subTest(settings=settings):
+                result, _ = self.run_prepare(**settings)
+                self.assertEqual(result.returncode, 70, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn("prepared /config", result.stdout)
 
     def test_dockerfile_installs_separate_license_trees(self) -> None:
         dockerfile = (ROOT / "Dockerfile").read_text()

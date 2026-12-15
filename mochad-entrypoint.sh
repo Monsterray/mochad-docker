@@ -102,10 +102,16 @@ prepare_runtime_user() {
         add_to_group "$runtime_user" "$usb_group"
     fi
 
-    # Recurse only when something under /config has the wrong owner, so a
-    # large or correct tree is not rewritten on every start.
-    if [ -n "$(find /config \( ! -user "$PUID" -o ! -group "$PGID" \) -print | head -n 1)" ]; then
-        chown -R "$PUID:$PGID" /config
+    # find can succeed even when an individual -exec fails. Print those
+    # paths only, and check traversal errors separately. Never follow links.
+    if ! failed="$(find /config \( ! -user "$PUID" -o ! -group "$PGID" \) \
+        ! -exec chown -h "$PUID:$PGID" {} \; -print)"; then
+        echo "[STARTUP] could not scan /config ownership" >&2
+        exit 70
+    fi
+    if [ -n "$failed" ]; then
+        echo "[STARTUP] could not correct /config ownership" >&2
+        exit 70
     fi
     echo "[STARTUP] prepared /config owner=${PUID}:${PGID} umask=${UMASK} tz=${TZ}"
     echo "[USB] runtime user uid=${PUID} gid=${PGID} supplementary_usb_gid=${USB_GID}"
