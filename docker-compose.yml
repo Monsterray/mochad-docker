@@ -22,6 +22,17 @@ services:
     hostname: mochad
     restart: unless-stopped
 
+    # Keep /etc writable for adduser/addgroup with runtime IDs and USB groups.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # CHOWN repairs /config. DAC_OVERRIDE allows traversal of private directories
+    # and account updates even when /etc/shadow has mode 000.
+    # su-exec sets supplementary groups and GID (SETGID), then UID (SETUID).
+    # tini needs KILL to forward signals to the daemon running under another UID.
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID, KILL]
+    pids_limit: 128
+    mem_limit: 256m
+
     volumes:
       - /dev/bus/usb:/dev/bus/usb
       - mochad-config:/config

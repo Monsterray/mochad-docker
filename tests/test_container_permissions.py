@@ -49,6 +49,17 @@ class ContainerPermissionsTests(unittest.TestCase):
         self.assertNotIn("SYS_ADMIN", compose)
         self.assertNotIn("SYS_RAWIO", compose)
 
+    def test_compose_runtime_hardening(self) -> None:
+        for name in ("docker-compose.yml", "docker-compose-debug.yml"):
+            with self.subTest(compose=name):
+                lines = (ROOT / name).read_text().splitlines()
+                self.assertIn('    security_opt: ["no-new-privileges:true"]', lines)
+                self.assertIn("    cap_drop: [ALL]", lines)
+                self.assertIn("    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID, KILL]", lines)
+                self.assertIn("    pids_limit: 128", lines)
+                self.assertIn("    mem_limit: 256m", lines)
+                self.assertNotIn("    privileged: true", lines)
+
     def test_every_compose_file_uses_rw_cgroup_rule_and_forwards_log_level(self) -> None:
         for name in ("docker-compose.yml", "docker-compose-debug.yml"):
             compose = (ROOT / name).read_text()
