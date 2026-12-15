@@ -12,6 +12,15 @@ file.
 - Offline manifest-based backup and isolated, failure-atomic restore for
   Compose topology, exact release pins, and allowlisted non-secret settings.
 
+### Changed
+
+- The USB device cgroup rule is now `c 189:* rw` (no `m`): the host already
+  creates the device nodes, so the container does not need mknod.
+- The entrypoint chowns `/config` only when an owner is wrong, reports
+  `addgroup` failures, and parses `MOCHAD_SHOW_VERSION` and
+  `MOCHAD_SHOW_HELP` like the other booleans.
+- The debug Compose file forwards `MOCHAD_LOG_LEVEL`.
+
 ## [0.4.0] - 2026-07-16
 
 ### Added

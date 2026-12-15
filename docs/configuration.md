@@ -57,7 +57,8 @@ MOCHAD_LOG_LEVEL=info
 from a detected CM15A or CM19A device node. An explicit value must match the
 host group that owns the mapped controller.
 
-`MOCHAD_FOREGROUND=true` passes `-d`. `MOCHAD_RAW_DATA=true` passes
+Boolean settings accept `1`, `true`, `yes`, or `on` in any letter case; any
+other value is false. `MOCHAD_FOREGROUND=true` passes `-d`. `MOCHAD_RAW_DATA=true` passes
 `--raw-data`. `MOCHAD_SHOW_VERSION` and `MOCHAD_SHOW_HELP` are one-shot
 diagnostics because the daemon exits after printing. `MOCHAD_ARGS` appends
 operator-supplied daemon arguments and must not contain secrets.
