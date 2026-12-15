@@ -53,9 +53,12 @@ services:
       MOCHAD_SHOW_VERSION: ${MOCHAD_SHOW_VERSION:-false}
       MOCHAD_SHOW_HELP: ${MOCHAD_SHOW_HELP:-false}
       MOCHAD_ARGS: ${MOCHAD_ARGS:-}
+      HEALTHCHECK_MODE: ${HEALTHCHECK_MODE:-health}
+      HEALTHCHECK_REQUIRE_USB: ${HEALTHCHECK_REQUIRE_USB:-false}
+      HEALTHCHECK_TIMEOUT: ${HEALTHCHECK_TIMEOUT:-3}
 
     healthcheck:
-      test: ["CMD-SHELL", "bind=\"$${MOCHAD_BIND:-0.0.0.0}\"; case \"$$bind\" in 0.0.0.0) health_host=127.0.0.1 ;; ::) health_host=::1 ;; *) health_host=\"$$bind\" ;; esac; nc -z \"$$health_host\" \"$${MOCHAD_PORT:-1099}\" || exit 1"]
+      test: ["CMD", "/usr/local/bin/mochad-healthcheck.sh"]
       interval: 30s
       timeout: 5s
       retries: 3

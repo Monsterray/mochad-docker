@@ -39,6 +39,9 @@ services:
       MOCHAD_SHOW_VERSION: ${MOCHAD_SHOW_VERSION:-false}
       MOCHAD_SHOW_HELP: ${MOCHAD_SHOW_HELP:-false}
       MOCHAD_ARGS: ${MOCHAD_ARGS:-}
+      HEALTHCHECK_MODE: ${HEALTHCHECK_MODE:-health}
+      HEALTHCHECK_REQUIRE_USB: ${HEALTHCHECK_REQUIRE_USB:-false}
+      HEALTHCHECK_TIMEOUT: ${HEALTHCHECK_TIMEOUT:-3}
 
     command: sh -c "/usr/local/bin/mochad-entrypoint.sh 2>&1 | tee /tmp/mochad.log"
 
