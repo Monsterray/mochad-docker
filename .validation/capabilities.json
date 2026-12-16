@@ -36,6 +36,7 @@
     {"pattern": ".dockerignore", "owner": "image-build", "local_profile": "source", "ubuntu_profile": "source", "docker": true},
     {"pattern": ".env.example", "owner": "runtime-configuration", "local_profile": "source", "ubuntu_profile": "source", "docker": true},
     {"pattern": ".gitignore", "owner": "repository-metadata", "local_profile": "docs", "ubuntu_profile": null},
+    {"pattern": ".gitattributes", "owner": "repository-metadata", "local_profile": "docs", "ubuntu_profile": "source"},
     {"pattern": "VERSION", "owner": "release-version", "local_profile": "source", "ubuntu_profile": "source", "docker": true}
   ],
   "available_validation_scripts": [
