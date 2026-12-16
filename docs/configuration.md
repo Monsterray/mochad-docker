@@ -51,13 +51,17 @@ MOCHAD_SHOW_VERSION=false
 MOCHAD_SHOW_HELP=false
 MOCHAD_ARGS=
 MOCHAD_LOG_LEVEL=info
+HEALTHCHECK_MODE=health
+HEALTHCHECK_REQUIRE_USB=false
+HEALTHCHECK_TIMEOUT=3
 ```
 
 `USB_GID` is independent from `PGID`. `auto` reads the numeric owner group
 from a detected CM15A or CM19A device node. An explicit value must match the
 host group that owns the mapped controller.
 
-`MOCHAD_FOREGROUND=true` passes `-d`. `MOCHAD_RAW_DATA=true` passes
+Boolean settings accept `1`, `true`, `yes`, or `on` in any letter case; any
+other value is false. `MOCHAD_FOREGROUND=true` passes `-d`. `MOCHAD_RAW_DATA=true` passes
 `--raw-data`. `MOCHAD_SHOW_VERSION` and `MOCHAD_SHOW_HELP` are one-shot
 diagnostics because the daemon exits after printing. `MOCHAD_ARGS` appends
 operator-supplied daemon arguments and must not contain secrets.
@@ -104,6 +108,47 @@ image: ghcr.io/monsterray/mochad-docker:0.4.0
 ```
 
 Do not treat a README example as proof that a tag has been published.
+
+## Health check
+
+The image runs `/usr/local/bin/mochad-healthcheck.sh` every 30 seconds. It sends
+the read-only `health` command to the main listener and reads one JSON line.
+
+| Result | Container state |
+| --- | --- |
+| Daemon answers `ok:true` | healthy, whatever `usb_state` is |
+| Daemon answers `ok:false`, does not answer in `HEALTHCHECK_TIMEOUT` seconds, or the port is closed | unhealthy |
+| Invalid reply, incomplete JSON, or no health support | unhealthy |
+
+The probe skips broadcast lines. One deadline covers connection and reply.
+Set `HEALTHCHECK_TIMEOUT` to 1–4 whole seconds. Docker stops the probe at
+five seconds. The image uses Python 3 to parse JSON and enforce the deadline.
+
+At startup, the entrypoint exits with code 66 if no supported controller is
+present. This applies to both `USB_GID=auto` and numeric groups. Automatic
+detection needs a device node to determine the group. Redux cannot start
+recovery until the entrypoint has started the daemon.
+
+After startup, a missing or recovering controller can still yield a healthy
+response. Docker restart policies do not restart a running unhealthy container.
+The probe prints the observed state, such as
+`healthy: daemon answered (usb_state=disconnected ready=false)`.
+Read it with:
+
+```sh
+docker inspect --format '{{ (index .State.Health.Log 0).Output }}' mochad
+```
+
+`HEALTHCHECK_REQUIRE_USB=true` requires `ready:true`. For older health replies
+without `ready`, the probe requires `usb_connected:true` and checks every
+available endpoint, transfer and USB state indicator. For daemons without
+`health`, select `HEALTHCHECK_MODE=port` explicitly. This mode only checks
+the connection and rejects `HEALTHCHECK_REQUIRE_USB=true`.
+
+The `health` command needs a Redux with the `health` diagnostic; the `ready`
+and `usb_state` fields need mochad-redux with the extended health response.
+Log volume depends on Redux: see mochad-redux PR #34 and the note in the
+mochad-docker health-check PR.
 
 ## Container Logs
 

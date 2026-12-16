@@ -116,7 +116,7 @@ RUN apk add --no-cache \
     su-exec \
     tini \
     tzdata \
-    netcat-openbsd
+    python3
 
 COPY --from=builder \
     /tmp/install/usr/local/bin/mochad \
@@ -151,7 +151,9 @@ RUN set -eu; \
 EXPOSE 1099/tcp 1100/tcp 1101/tcp
 
 COPY mochad-entrypoint.sh /usr/local/bin/mochad-entrypoint.sh
-RUN chmod +x /usr/local/bin/mochad-entrypoint.sh \
+COPY mochad-healthcheck.py /usr/local/bin/mochad-healthcheck.py
+COPY mochad-healthcheck.sh /usr/local/bin/mochad-healthcheck.sh
+RUN chmod +x /usr/local/bin/mochad-entrypoint.sh /usr/local/bin/mochad-healthcheck.sh \
     && mkdir -p /config
 
 ENV PUID=911
@@ -172,6 +174,9 @@ ENV MOCHAD_OPENREMOTE_PORT=1101
 ENV MOCHAD_SHOW_VERSION=false
 ENV MOCHAD_SHOW_HELP=false
 ENV MOCHAD_ARGS=""
+ENV HEALTHCHECK_MODE=health
+ENV HEALTHCHECK_REQUIRE_USB=false
+ENV HEALTHCHECK_TIMEOUT=3
 
 VOLUME ["/config"]
 
@@ -179,13 +184,7 @@ HEALTHCHECK --interval=30s \
             --timeout=5s \
             --start-period=10s \
             --retries=3 \
-CMD bind="${MOCHAD_BIND:-0.0.0.0}"; \
-    case "$bind" in \
-      0.0.0.0) health_host=127.0.0.1 ;; \
-      ::) health_host=::1 ;; \
-      *) health_host="$bind" ;; \
-    esac; \
-    nc -z "$health_host" "${MOCHAD_PORT:-1099}" || exit 1
+CMD ["/usr/local/bin/mochad-healthcheck.sh"]
 
 ENTRYPOINT ["/sbin/tini","--"]
 

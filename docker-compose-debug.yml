@@ -13,12 +13,23 @@ services:
 
     network_mode: host
 
+    # Keep /etc writable for adduser/addgroup with runtime IDs and USB groups.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # CHOWN repairs /config. DAC_OVERRIDE allows traversal of private directories
+    # and account updates even when /etc/shadow has mode 000.
+    # su-exec sets supplementary groups and GID (SETGID), then UID (SETUID).
+    # tini needs KILL to forward signals to the daemon running under another UID.
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID, KILL]
+    pids_limit: 128
+    mem_limit: 256m
+
     volumes:
       - /dev/bus/usb:/dev/bus/usb
       - mochad-config:/config
 
     device_cgroup_rules:
-      - "c 189:* rwm"
+      - "c 189:* rw"
 
     environment:
       PUID: ${PUID:-911}
@@ -31,6 +42,7 @@ services:
       MOCHAD_RAW_DATA: ${MOCHAD_RAW_DATA:-true}
       MOCHAD_BIND: ${MOCHAD_BIND:-0.0.0.0}
       MOCHAD_PORT: ${MOCHAD_PORT:-1099}
+      MOCHAD_LOG_LEVEL: ${MOCHAD_LOG_LEVEL:-info}
       MOCHAD_XML_ENABLED: ${MOCHAD_XML_ENABLED:-true}
       MOCHAD_XML_PORT: ${MOCHAD_XML_PORT:-1100}
       MOCHAD_OPENREMOTE_ENABLED: ${MOCHAD_OPENREMOTE_ENABLED:-true}
@@ -38,6 +50,9 @@ services:
       MOCHAD_SHOW_VERSION: ${MOCHAD_SHOW_VERSION:-false}
       MOCHAD_SHOW_HELP: ${MOCHAD_SHOW_HELP:-false}
       MOCHAD_ARGS: ${MOCHAD_ARGS:-}
+      HEALTHCHECK_MODE: ${HEALTHCHECK_MODE:-health}
+      HEALTHCHECK_REQUIRE_USB: ${HEALTHCHECK_REQUIRE_USB:-false}
+      HEALTHCHECK_TIMEOUT: ${HEALTHCHECK_TIMEOUT:-3}
 
     command: sh -c "/usr/local/bin/mochad-entrypoint.sh 2>&1 | tee /tmp/mochad.log"
 

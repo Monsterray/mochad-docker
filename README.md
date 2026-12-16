@@ -22,7 +22,7 @@ A non-root Docker image for running `mochad-redux` with X10 USB controllers.
 - Maps the host USB bus without requiring privileged mode.
 - Detects or accepts the host USB group ID independently from the runtime GID.
 - Preserves native port `1099` and optional legacy ports `1100` and `1101`.
-- Includes a TCP health check and concise USB permission diagnostics.
+- Includes a daemon-aware health check (see [Health check](docs/configuration.md#health-check)) and concise USB permission diagnostics.
 - Produces `linux/amd64` and `linux/arm64` release images with traceable inputs.
 
 ## Quick Start
@@ -55,7 +55,7 @@ character-device rule:
 volumes:
   - /dev/bus/usb:/dev/bus/usb
 device_cgroup_rules:
-  - "c 189:* rwm"
+  - "c 189:* rw"
 ```
 
 Verify the main listener from the host:
@@ -126,6 +126,9 @@ The most frequently changed values are:
 | `MOCHAD_PORT` | `1099` | Main TCP listener |
 | `MOCHAD_XML_ENABLED` | `true` | Enable legacy XMLSocket listener |
 | `MOCHAD_OPENREMOTE_ENABLED` | `true` | Enable OpenRemote listener |
+| `HEALTHCHECK_MODE` | `health` | `health` asks the daemon; `port` only tests the TCP port |
+| `HEALTHCHECK_REQUIRE_USB` | `false` | Report unhealthy while the controller is not ready |
+| `HEALTHCHECK_TIMEOUT` | `3` | Connection and reply deadline in whole seconds (1–4) |
 
 `MOCHAD_FOREGROUND=true` keeps the daemon attached for container supervision.
 Use `MOCHAD_BIND=::` for explicit IPv6 opt-in; Docker and kernel policy may

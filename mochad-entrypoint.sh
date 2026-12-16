@@ -30,6 +30,17 @@ is_number() {
     esac
 }
 
+add_to_group() {
+    # Skip when the user is already a member; report real addgroup failures.
+    if id -Gn "$1" | tr ' ' '\n' | grep -qx "$2"; then
+        return 0
+    fi
+    if ! addgroup "$1" "$2"; then
+        echo "[STARTUP] could not add user $1 to group $2" >&2
+        exit 70
+    fi
+}
+
 name_for_gid() {
     awk -F: -v gid="$1" '$3 == gid { print $1; exit }' /etc/group
 }
@@ -78,7 +89,7 @@ prepare_runtime_user() {
         runtime_user="appuser"
         adduser -D -H -u "$PUID" -G "$primary_group" "$runtime_user"
     else
-        addgroup "$runtime_user" "$primary_group" >/dev/null 2>&1 || true
+        add_to_group "$runtime_user" "$primary_group"
     fi
 
     usb_group="$(name_for_gid "$USB_GID" || true)"
@@ -88,17 +99,27 @@ prepare_runtime_user() {
     fi
 
     if [ "$usb_group" != "$primary_group" ]; then
-        addgroup "$runtime_user" "$usb_group" >/dev/null 2>&1 || true
+        add_to_group "$runtime_user" "$usb_group"
     fi
 
-    chown -R "$PUID:$PGID" /config
+    # find can succeed even when an individual -exec fails. Print those
+    # paths only, and check traversal errors separately. Never follow links.
+    if ! failed="$(find /config \( ! -user "$PUID" -o ! -group "$PGID" \) \
+        ! -exec chown -h "$PUID:$PGID" {} \; -print)"; then
+        echo "[STARTUP] could not scan /config ownership" >&2
+        exit 70
+    fi
+    if [ -n "$failed" ]; then
+        echo "[STARTUP] could not correct /config ownership" >&2
+        exit 70
+    fi
     echo "[STARTUP] prepared /config owner=${PUID}:${PGID} umask=${UMASK} tz=${TZ}"
     echo "[USB] runtime user uid=${PUID} gid=${PGID} supplementary_usb_gid=${USB_GID}"
 }
 
 detect_x10_nodes() {
     if [ ! -d /dev/bus/usb ]; then
-        echo "[USB] /dev/bus/usb is not mounted; bind mount /dev/bus/usb and allow cgroup rule c 189:* rwm" >&2
+        echo "[USB] /dev/bus/usb is not mounted; bind mount /dev/bus/usb and allow cgroup rule c 189:* rw" >&2
         exit 66
     fi
 
@@ -166,8 +187,12 @@ validate_usb_access() {
     if [ "$(id -u)" = "0" ]; then
         # Validate the exact user/group set the daemon will run with. This
         # catches host udev rules that forgot root:x10 ownership or 0660 mode.
-        # shellcheck disable=SC2086
-        if ! su-exec "$runtime_user" sh -c 'for node in "$@"; do [ -r "$node" ] && [ -w "$node" ] || exit 1; done' sh $x10_nodes; then
+        if ! printf '%s' "$x10_nodes" | su-exec "$runtime_user" sh -c '
+            while IFS= read -r node; do
+                [ -n "$node" ] || continue
+                [ -r "$node" ] && [ -w "$node" ] || exit 1
+            done
+        '; then
             echo "[USB] non-root access failed; set host USB nodes to root:x10 mode 0660 and set USB_GID to the host x10 group id" >&2
             exit 66
         fi
@@ -221,11 +246,11 @@ if [ -n "${MOCHAD_OPENREMOTE_PORT:-}" ]; then
     set -- "$@" "--openremote-port" "$MOCHAD_OPENREMOTE_PORT"
 fi
 
-if [ "${MOCHAD_SHOW_VERSION:-false}" = "true" ]; then
+if mochad_bool_enabled "${MOCHAD_SHOW_VERSION:-false}"; then
     set -- "$@" "--version"
 fi
 
-if [ "${MOCHAD_SHOW_HELP:-false}" = "true" ]; then
+if mochad_bool_enabled "${MOCHAD_SHOW_HELP:-false}"; then
     set -- "$@" "--help"
 fi
 
