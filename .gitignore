@@ -9,3 +9,12 @@ __pycache__/
 mochad-docker-support*.tar.gz
 *backup*.tar.gz
 docker-compose.override.yml
+
+# Local environments, test caches and build output
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
