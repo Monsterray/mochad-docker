@@ -78,9 +78,8 @@ services:
         soft: 1024
         hard: 4096
 
-    # Older release images fall back to a TCP check; USB-required mode needs the script.
     healthcheck:
-      test: ["CMD-SHELL", "if [ -x /usr/local/bin/mochad-healthcheck.sh ]; then exec /usr/local/bin/mochad-healthcheck.sh; fi; [ \"$${HEALTHCHECK_REQUIRE_USB:-false}\" != true ] || exit 1; bind=\"$${MOCHAD_BIND:-0.0.0.0}\"; case \"$$bind\" in 0.0.0.0) health_host=127.0.0.1 ;; ::) health_host=::1 ;; *) health_host=\"$$bind\" ;; esac; nc -z \"$$health_host\" \"$${MOCHAD_PORT:-1099}\""]
+      test: ["CMD", "/usr/local/bin/mochad-healthcheck.sh"]
       interval: 30s
       timeout: 5s
       retries: 3
