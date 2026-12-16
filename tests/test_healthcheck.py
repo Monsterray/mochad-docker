@@ -238,8 +238,10 @@ class HealthcheckWiringTests(unittest.TestCase):
 
     def test_compose_files_use_script_and_forward_settings(self) -> None:
         compose = (ROOT / "docker-compose.yml").read_text()
-        self.assertIn('test: ["CMD", "/usr/local/bin/mochad-healthcheck.sh"]', compose)
         debug = (ROOT / "docker-compose-debug.yml").read_text()
+        for example in (compose, debug):
+            self.assertIn("exec /usr/local/bin/mochad-healthcheck.sh", example)
+            self.assertIn("nc -z", example)
         for name in self.ENV_NAMES:
             self.assertIn(f"{name}: ${{{name}:-", compose)
             self.assertIn(f"{name}: ${{{name}:-", debug)
