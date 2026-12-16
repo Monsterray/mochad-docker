@@ -55,7 +55,7 @@ services:
       PGID: ${PGID:-911}
       USB_GID: ${USB_GID:-auto}
       USB_DEBUG: ${USB_DEBUG:-false}
-      TZ: ${TZ:-America/Los_Angeles}
+      TZ: ${TZ:-UTC}
       UMASK: ${UMASK:-022}
       MOCHAD_FOREGROUND: ${MOCHAD_FOREGROUND:-true}
       MOCHAD_RAW_DATA: ${MOCHAD_RAW_DATA:-false}
@@ -73,8 +73,14 @@ services:
       HEALTHCHECK_REQUIRE_USB: ${HEALTHCHECK_REQUIRE_USB:-false}
       HEALTHCHECK_TIMEOUT: ${HEALTHCHECK_TIMEOUT:-3}
 
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 4096
+
+    # Older release images fall back to a TCP check; USB-required mode needs the script.
     healthcheck:
-      test: ["CMD", "/usr/local/bin/mochad-healthcheck.sh"]
+      test: ["CMD-SHELL", "if [ -x /usr/local/bin/mochad-healthcheck.sh ]; then exec /usr/local/bin/mochad-healthcheck.sh; fi; [ \"$${HEALTHCHECK_REQUIRE_USB:-false}\" != true ] || exit 1; bind=\"$${MOCHAD_BIND:-0.0.0.0}\"; case \"$$bind\" in 0.0.0.0) health_host=127.0.0.1 ;; ::) health_host=::1 ;; *) health_host=\"$$bind\" ;; esac; nc -z \"$$health_host\" \"$${MOCHAD_PORT:-1099}\""]
       interval: 30s
       timeout: 5s
       retries: 3

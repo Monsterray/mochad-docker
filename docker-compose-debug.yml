@@ -5,12 +5,20 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
+        IMAGE_VERSION: ${IMAGE_VERSION:?set IMAGE_VERSION or use --env-file release/versions.env}
         MOCHAD_REPOSITORY: ${MOCHAD_REPOSITORY:-https://github.com/Monsterray/mochad-redux.git}
         MOCHAD_REF: ${MOCHAD_REF:-develop}
         ALPINE_BASE_IMAGE: ${ALPINE_BASE_IMAGE:-alpine:3.22}
-    image: x10-mochad:local
+    # Keep debug builds separate from the normal image.
+    image: x10-mochad:debug
     container_name: mochad-debug
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
+    # Host networking requires a loopback listener by default.
     network_mode: host
 
     # Keep /etc writable for adduser/addgroup with runtime IDs and USB groups.
@@ -35,12 +43,13 @@ services:
       PUID: ${PUID:-911}
       PGID: ${PGID:-911}
       USB_GID: ${USB_GID:-auto}
+      # Debug builds enable USB and raw traffic logging by default.
       USB_DEBUG: ${USB_DEBUG:-true}
-      TZ: ${TZ:-America/Los_Angeles}
+      TZ: ${TZ:-UTC}
       UMASK: ${UMASK:-022}
       MOCHAD_FOREGROUND: ${MOCHAD_FOREGROUND:-true}
       MOCHAD_RAW_DATA: ${MOCHAD_RAW_DATA:-true}
-      MOCHAD_BIND: ${MOCHAD_BIND:-0.0.0.0}
+      MOCHAD_BIND: ${MOCHAD_BIND:-127.0.0.1}
       MOCHAD_PORT: ${MOCHAD_PORT:-1099}
       MOCHAD_LOG_LEVEL: ${MOCHAD_LOG_LEVEL:-info}
       MOCHAD_XML_ENABLED: ${MOCHAD_XML_ENABLED:-true}
@@ -53,6 +62,19 @@ services:
       HEALTHCHECK_MODE: ${HEALTHCHECK_MODE:-health}
       HEALTHCHECK_REQUIRE_USB: ${HEALTHCHECK_REQUIRE_USB:-false}
       HEALTHCHECK_TIMEOUT: ${HEALTHCHECK_TIMEOUT:-3}
+
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 4096
+
+    # Older release images fall back to a TCP check; USB-required mode needs the script.
+    healthcheck:
+      test: ["CMD-SHELL", "if [ -x /usr/local/bin/mochad-healthcheck.sh ]; then exec /usr/local/bin/mochad-healthcheck.sh; fi; [ \"$${HEALTHCHECK_REQUIRE_USB:-false}\" != true ] || exit 1; bind=\"$${MOCHAD_BIND:-0.0.0.0}\"; case \"$$bind\" in 0.0.0.0) health_host=127.0.0.1 ;; ::) health_host=::1 ;; *) health_host=\"$$bind\" ;; esac; nc -z \"$$health_host\" \"$${MOCHAD_PORT:-1099}\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
     command: sh -c "/usr/local/bin/mochad-entrypoint.sh 2>&1 | tee /tmp/mochad.log"
 
