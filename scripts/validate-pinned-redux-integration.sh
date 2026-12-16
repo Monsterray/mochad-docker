@@ -28,7 +28,9 @@ test "$(docker image inspect --format '{{json .Config.Cmd}}' "$image")" = '["/us
 docker run --rm --entrypoint /bin/sh "$image" -c \
     'test -x /usr/local/bin/mochad &&
      test -x /usr/local/bin/mochad-entrypoint.sh &&
-     test "$(python3 2>/dev/null || true)" = ""'
+     test -x /usr/local/bin/mochad-healthcheck.sh &&
+     test -r /usr/local/bin/mochad-healthcheck.py &&
+     python3 -IS -c "import json, signal, socket"'
 
 version_output="$(docker run --rm --entrypoint /usr/local/bin/mochad "$image" --version)"
 printf '%s\n' "$version_output"

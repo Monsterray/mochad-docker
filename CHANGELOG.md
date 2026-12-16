@@ -14,6 +14,11 @@ file.
 
 ### Changed
 
+- The health check is now `mochad-healthcheck.sh`. It asks the daemon with
+  `health` instead of `nc -z`, stays healthy while the controller is absent,
+  and requires explicit port mode for daemons without `health`. The probe
+  uses Python 3 in place of netcat. New settings include
+  `HEALTHCHECK_MODE`, `HEALTHCHECK_REQUIRE_USB`, `HEALTHCHECK_TIMEOUT`.
 - The USB device cgroup rule is now `c 189:* rw` (no `m`): the host already
   creates the device nodes, so the container does not need mknod.
 - The entrypoint chowns `/config` only when an owner is wrong, reports
